@@ -1,4 +1,4 @@
-/* MAFIA HOST v4.1 — no login. All game data stays in this browser. */
+/* MAFIA HOST v4.1.1 — no login, cache refresh, startup diagnostics. */
 (() => {
   'use strict';
   const E = window.MafiaEngine;
@@ -128,7 +128,12 @@
       const newGame=E.createGame(names,counts,rand);
       if(!confirm(`${names.length}명의 직업을 무작위로 배정하고 시작할까요?\n게임 도중 인원 변경은 지원하지 않습니다.`))return;
       game=newGame;history=[];previousGame=null;nightFlow=null;resetTimerTo(5);saveLocal();render();
-    }catch(err){$('setupError').hidden=false;$('setupError').textContent=err.message;}
+    }catch(err){
+      console.error('게임 시작 오류',err);
+      $('setupError').hidden=false;
+      $('setupError').textContent='게임을 시작하지 못했습니다: '+(err?.message||String(err));
+      $('setupError').scrollIntoView({behavior:'smooth',block:'center'});
+    }
   }
   function selectField(id,label,items,note,includeNone=true){
     const wrap=document.createElement('div');wrap.className='field';
@@ -496,9 +501,17 @@
 
   }
   // Enter the host workspace immediately, without Supabase or authentication.
-  wire();
-  setCount(8);
-  readLocal();
-  render();
-  setInterval(tickTimer,300);
+  try {
+    wire();
+    setCount(8);
+    readLocal();
+    render();
+    setInterval(tickTimer,300);
+  } catch(err) {
+    console.error('마피아 앱 초기화 오류',err);
+    const warning=document.createElement('p');
+    warning.className='warning';
+    warning.textContent='앱 초기화에 실패했습니다: '+(err?.message||String(err))+' (새로고침하거나 개발자 도구 오류를 확인해 주세요)';
+    document.getElementById('workspace')?.prepend(warning);
+  }
 })();
