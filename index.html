@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#11152b">
   <meta name="description" content="오프라인 마피아 게임을 위한 사회자 전용 보조 웹앱">
-  <title>마피아 사회자 도우미 v4</title>
+  <title>마피아 사회자 도우미 v4.1</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,31 +16,11 @@
       <h1>🎭 마피아 사회자 도우미</h1>
       <p class="muted">실제 오프라인 마피아 게임 · 마피아 공동 지목 / 전원 어깨 터치 / 2회 확인</p>
     </div>
-    <div class="top-actions">
-      <span class="badge" id="authBadge">인증 확인 중</span>
-      <button class="btn outline" id="signOutBtn" hidden>로그아웃</button>
-    </div>
+
   </header>
 
-  <section class="card" id="loginView">
-    <h2>🔐 사회자 로그인</h2>
-    <p class="muted" id="authInfo">인증 서버를 확인하고 있습니다.</p>
-    <div id="authForm" hidden>
-      <div class="two-col">
-        <div><label for="authEmail">이메일</label><input id="authEmail" type="email" autocomplete="username" placeholder="host@example.com"></div>
-        <div><label for="authPassword">비밀번호</label><input id="authPassword" type="password" autocomplete="current-password" placeholder="비밀번호 (6자리 이상)"></div>
-      </div>
-      <div class="actions"><button class="btn" id="loginBtn">로그인</button><button class="btn outline" id="signupBtn">회원가입</button></div>
-      <p class="error" role="alert" id="authError"></p>
-    </div>
-    <div id="demoForm" hidden>
-      <p class="warning">지금은 <b>로그인 없는 로컬 테스트 모드</b>입니다. 실제 로그인 기능을 켜려면 README의 Supabase 설정을 완료하세요. 테스트 모드는 로컬 파일 또는 localhost에서만 사용할 수 있으며, 공개 배포에서는 실제 로그인을 설정해야 합니다.</p>
-      <button class="btn" id="demoBtn">로컬 테스트 모드 시작</button>
-    </div>
-  </section>
-
-  <div id="workspace" hidden>
-    <div class="notice">🔒 사회자 전용 화면입니다. 참가자에게 휴대폰이나 화면을 보여주면 직업과 밤 행동이 노출될 수 있습니다. 저장된 게임 자료는 <b>이 브라우저 기기 안</b>에만 있습니다.</div>
+  <div id="workspace">
+    <div class="notice">👁 로그인 없이 바로 이용하는 사회자 화면입니다. 링크를 아는 누구나 앱을 열 수 있으니, 참가자에게 화면을 보여주지 마세요. 게임 기록은 <b>이 브라우저 기기 안</b>에만 저장됩니다.</div>
     <section id="setupView" class="card">
       <div class="bar"><h2>01 · 참가자 설정</h2><span class="badge">게임 시작 전 조정</span></div>
       <p class="muted">인원을 바꾸면 입력칸 수가 함께 조정됩니다. 게임이 시작된 후 인원과 직업을 바꾸려면 새 게임을 만들어야 합니다.</p>
@@ -118,7 +98,7 @@
   <div id="privacyCover" class="privacy-cover" hidden role="dialog" aria-modal="true" aria-label="화면 가리기">
     <div><div class="cover-icon">🔒</div><h2>사회자 화면 가림</h2><p>직업과 지목 정보가 보이지 않습니다.</p><button class="btn" id="screenRevealBtn">화면 다시 보기</button></div>
   </div>
-  <footer>v4.0 · 게임은 오프라인에서 진행되고 사회자 입력만 기록됩니다. 로그인 활성화에는 첫 인증 시 인터넷 연결이 필요합니다.</footer>
+  <footer>v4.1 · 로그인 없이 바로 시작할 수 있습니다. 게임 진행 정보는 현재 브라우저에만 저장됩니다.</footer>
 </main>
 <script src="engine.js"></script>
 <script src="scripts.js"></script>
