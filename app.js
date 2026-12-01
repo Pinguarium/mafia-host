@@ -1,4 +1,4 @@
-/* MAFIA HOST v4.1.2 — no login, visible boot diagnosis, stale-cache protection. */
+/* MAFIA HOST v4.2 — single night pass and immediate private feedback. */
 (() => {
   'use strict';
   const E = window.MafiaEngine;
@@ -61,15 +61,18 @@
     try {localStorage.setItem(storageKey,JSON.stringify({game,history,previousGame,timer,rolesVisible,nightFlow}));}
     catch(err){alert('브라우저 저장에 실패했습니다. 용량/시크릿 모드를 확인하세요.');}
   }
-  function ensureNightFlow() {
+  function ensureNightFlow(){
     if(!game||game.phase!=='night')return;
     const signature=E.living(game).map(p=>p.id).join(',');
-    if(!nightFlow||nightFlow.round!==game.round||nightFlow.signature!==signature){
-      nightFlow={round:game.round,signature,pass:'choices',step:0,
-        actionCompleted:[],resultCompleted:[],draft:{}};
+    if(!nightFlow||nightFlow.round!==game.round||nightFlow.signature!==signature)
+      nightFlow={round:game.round,signature,pass:'choices',step:0,actionCompleted:[],draft:{},deferredActorIds:[],deliveredIds:[]};
+    nightFlow.actionCompleted||=[];nightFlow.draft||={};
+    nightFlow.deferredActorIds||=[];nightFlow.deliveredIds||=[];
+    if(nightFlow.pass==='feedback'){
+      nightFlow.deferredActorIds=S.nightSteps(game).filter(x=>x.kind==='person'&&!(nightFlow.resultCompleted||[]).includes(x.id)).map(x=>x.playerId);
+      nightFlow.deliveredIds=[];nightFlow.pass='choices';nightFlow.step=S.nightSteps(game).length-1;
     }
-    nightFlow.actionCompleted||=[];nightFlow.resultCompleted||=[];nightFlow.draft||={};
-    if(!['choices','feedback'].includes(nightFlow.pass))nightFlow.pass='choices';
+    nightFlow.step=Math.max(0,Math.min(Number(nightFlow.step)||0,S.nightSteps(game).length-1));
   }
   function freshTimer() { return {duration:Number($('discussionMinutes')?.value||5)*60||300,remaining:Number($('discussionMinutes')?.value||5)*60||300,until:null}; }
   function resetTimerTo(minutes=5) {const seconds=Number(minutes)*60;timer={duration:seconds,remaining:seconds,until:null};}
@@ -154,8 +157,12 @@
     else {sel.value=sel.options[0]?.value||'';nightFlow.draft[id]=sel.value;}
     sel.addEventListener('change',()=>{
       nightFlow.draft[id]=sel.value;
-      nightFlow.actionCompleted=nightFlow.actionCompleted.filter(x=>x!==currentNightStep().id);
-      nightFlow.resultCompleted=[];
+      const step=currentNightStep();
+      nightFlow.actionCompleted=nightFlow.actionCompleted.filter(x=>x!==step.id);
+      if(step.kind==='person'){
+        nightFlow.deferredActorIds=nightFlow.deferredActorIds.filter(id=>id!==step.playerId);
+        nightFlow.deliveredIds=nightFlow.deliveredIds.filter(id=>id!==step.playerId);
+      }
       saveLocal();renderScript();showNight();
     });
     return sel;
@@ -163,14 +170,51 @@
   function addNote(text,cls='muted'){
     const p=document.createElement('p');p.className=cls;p.textContent=text;$('nightFields').append(p);
   }
-  function currentNightStep(){return S.nightSteps(game,nightFlow.pass)[nightFlow.step];}
+  function currentNightStep(){return S.nightSteps(game)[nightFlow.step];}
+  function feedbackState(actor){
+    const m=E.active(game,'madam'),d=E.active(game,'doctor'),n=E.active(game,'nurse');
+    const pendingSeal=m&&m.id!==actor.id&&!nightFlow.actionCompleted.includes('person-'+m.id);
+    const pendingContact=(actor.role==='doctor'&&n&&!nightFlow.actionCompleted.includes('person-'+n.id))||
+      (actor.role==='nurse'&&d&&!nightFlow.actionCompleted.includes('person-'+d.id));
+    const keys={detective:'detectiveTarget',officer:'officerTarget',medium:'mediumTarget',
+      hitman:'hitmanTarget',doctor:'doctorTarget',nurse:E.canNurseHeal(game)?'nurseHeal':'nurseProbe'};
+    const infoRole=['detective','officer','medium','hitman','doctor','nurse'].includes(actor.role);
+    if((pendingSeal&&infoRole&&!!nightFlow.draft[keys[actor.role]])||pendingContact)
+      return {deferred:true,message:'마담 봉인·의료진 접선 여부가 아직 미확정입니다. 현재는 지목만 기록하고 이 참가자에게만 밤 마지막에 결과를 전달합니다.'};
+    try{
+      const preview=E.resolveNight(game,nightFlow.draft);
+      return {deferred:false,message:E.feedbackFor(game,nightFlow.draft,preview,actor.id)};
+    }catch(err){return {deferred:true,message:'결과 확인 보류: '+err.message};}
+  }
+  function showImmediate(actor){
+    const info=feedbackState(actor),box=document.createElement('div');
+    box.className='private-result';
+    const b=document.createElement('b');b.textContent=info.deferred?'⏳ 결과 보류':'🔎 지금 바로 전달할 비공개 결과';
+    const p=document.createElement('p');p.textContent=info.message;
+    box.append(b,p);$('nightFields').append(box);
+  }
+  function showDeferred(){
+    const ids=[...new Set(nightFlow.deferredActorIds)];
+    if(!ids.length){addNote('추가 확인할 참가자는 없습니다. 전체 2차 순회 없이 밤을 확정합니다.');return;}
+    addNote('결과가 보류된 '+ids.length+'명만 밤 마지막에 추가 확인합니다.','warning');
+    const preview=E.resolveNight(game,nightFlow.draft);
+    for(const id of ids){
+      const person=E.byId(game,id),box=document.createElement('div');box.className='private-result';
+      const b=document.createElement('b');b.textContent=person.name+' · 확정 비공개 결과';
+      const p=document.createElement('p');p.textContent=E.feedbackFor(game,nightFlow.draft,preview,id);
+      const btn=document.createElement('button');btn.className='btn outline small';
+      const done=nightFlow.deliveredIds.includes(id);
+      btn.textContent=done?'✓ 전달 완료 (취소 가능)':'이 참가자에게 결과 전달 완료';
+      btn.onclick=()=>{nightFlow.deliveredIds=done?nightFlow.deliveredIds.filter(x=>x!==id):[...nightFlow.deliveredIds,id];saveLocal();showNight();};
+      box.append(b,p,btn);$('nightFields').append(box);
+    }
+  }
+
   function showNight(){
     ensureNightFlow();
     const step=currentNightStep(),dest=$('nightFields');dest.replaceChildren();
-    $('nightStageTitle').textContent=nightFlow.pass==='choices'?'① 행동 입력 차례':'② 비공개 결과 전달 차례';
-    $('nightStageSub').textContent=nightFlow.pass==='choices'
-      ? '전체 생존자를 자리 순서대로 한 번씩 깨웁니다. 모든 사람에게 비슷한 시간을 사용하세요.'
-      : '같은 사람들을 같은 순서로 다시 확인합니다. 조사 결과가 없는 사람도 건너뛰지 마세요.';
+    $('nightStageTitle').textContent='한 번의 순회 · 행동과 결과 전달';
+    $('nightStageSub').textContent='참가자 지목을 받고 그 자리에서 가능한 비공개 결과를 바로 전달합니다.';
     if(step.kind==='group'){
       const shooters=E.living(game).filter(p=>p.role==='mafia');
       const title=document.createElement('h3');title.textContent='일반 마피아 전원이 동시에 눈을 뜹니다 (사회자 전용)';dest.append(title);
@@ -182,14 +226,6 @@
     } else if(step.kind==='person'){
       const actor=E.byId(game,step.playerId);
       const h=document.createElement('h3');h.textContent=`${actor.name} · ${E.ROLES[actor.role].label} (사회자만 확인)`;dest.append(h);
-      if(nightFlow.pass==='feedback'){
-        const preview=E.resolveNight(game,nightFlow.draft);
-        const info=document.createElement('div');info.className='private-result';
-        const head=document.createElement('b');head.textContent='본인에게만 조용히 알려줄 결과';
-        const msg=document.createElement('p');msg.textContent=E.feedbackFor(game,nightFlow.draft,preview,actor.id);
-        info.append(head,msg);dest.append(info);
-        addNote('다른 참가자가 화면을 볼 수 없도록 주의하세요. 다른 사람의 결과도 유출하면 안 됩니다. 결과가 없는 사람도 같은 시간 동안 눈을 뜨게 하세요.');
-      } else {
         const alive=E.living(game),dead=game.players.filter(p=>!p.alive);
         switch(actor.role){
           case 'mafia':addNote('공동 공격은 앞의 그룹 단계에서 이미 입력했습니다. 개별 차례도 생략하지 않습니다.');break;
@@ -207,14 +243,14 @@
             else if(E.active(game,'doctor'))renderChoice('nurseProbe','의사 탐색 대상',alive,'의사를 직접 지목하거나 의사가 간호사를 치료 대상으로 고르면 접선');
             else addNote('의사가 없고 접선 후 치료를 계승한 상태도 아닙니다. 행동 없음.');
             break;
-          case 'detective':renderChoice('detectiveTarget','경찰 조사 대상',alive,'마피아 팀 여부 · 결과는 2차 전달 차례에서 알려줍니다.');break;
-          case 'officer':renderChoice('officerTarget','공무원 직업 조사 대상',alive,'마피아 팀이면 정보 없음 · 결과는 2차 전달 차례에서 알려줍니다.');break;
+          case 'detective':renderChoice('detectiveTarget','경찰 조사 대상',alive,'마피아 팀 여부 · 가능하면 즉시 전달합니다.');break;
+          case 'officer':renderChoice('officerTarget','공무원 직업 조사 대상',alive,'마피아 팀이면 정보 없음 · 가능하면 즉시 전달합니다.');break;
           case 'reporter':
             if(game.round>=2&&!game.used.reporter)renderChoice('reporterTarget','익명 취재 대상 (1회)',alive,'둘째 밤부터 게임당 1회 · 아침 전체 공개');
             else addNote(game.used.reporter?'기자는 이미 취재 능력을 사용했습니다. 행동 없음.':'기자는 첫째 밤에는 능력을 사용하지 못합니다.');
             break;
           case 'medium':
-            if(game.round>=2&&!game.used.medium)renderChoice('mediumTarget','직업을 확인할 기존 사망자 (1회)',dead,'둘째 밤부터 게임당 1회 · 결과는 2차 전달 차례에 비공개 확인');
+            if(game.round>=2&&!game.used.medium)renderChoice('mediumTarget','직업을 확인할 기존 사망자 (1회)',dead,'둘째 밤부터 게임당 1회 · 가능하면 즉시 비공개 확인');
             else addNote(game.used.medium?'영매 능력은 이미 사용했습니다.':'영매는 둘째 밤부터 능력을 사용할 수 있습니다.');
             break;
           case 'priest':
@@ -228,31 +264,24 @@
           case 'lover':addNote('연인의 대리 희생은 자동 적용됩니다. 밤에는 행동 없음.');break;
           default:addNote('이번 밤에 따로 입력할 고유 능력은 없습니다. 다른 참가자와 동일한 시간 동안 차례를 진행하세요.');
         }
-      }
+      showImmediate(actor);
     } else if(step.kind==='intro')addNote(step.privateNote);
-    else if(step.kind==='end'){
-      addNote(step.privateNote);
-      if(nightFlow.pass==='choices'){
-        const picked=Object.entries(nightFlow.draft).filter(([k,v])=>v!=='' && k!=='mafiaShooter');
-        const summary=document.createElement('p');summary.textContent=`현재 입력된 선택 ${picked.length}개 · 다음 버튼을 누르면 결과 전달 단계로 넘어갑니다.`;dest.append(summary);
-      }
-    }
-    const stages=S.nightSteps(game,nightFlow.pass);
-    const completed=nightFlow.pass==='choices'?nightFlow.actionCompleted:nightFlow.resultCompleted;
-    const final=step.kind==='end'&&nightFlow.pass==='feedback';
-    $('nightResolveBtn').disabled=!final||!stages.slice(0,-1).every(s=>completed.includes(s.id));
-    $('nightResolveBtn').hidden=nightFlow.pass!=='feedback';
+    else if(step.kind==='end'){addNote(step.privateNote);showDeferred();}
+    const steps=S.nightSteps(game);
+    const complete=steps.slice(0,-1).every(x=>nightFlow.actionCompleted.includes(x.id));
+    const delivered=nightFlow.deferredActorIds.every(id=>nightFlow.deliveredIds.includes(id));
+    $('nightResolveBtn').hidden=step.kind!=='end';
+    $('nightResolveBtn').disabled=step.kind!=='end'||!complete||!delivered;
   }
   function resolveNight(){
     ensureNightFlow();
-    const steps=S.nightSteps(game,'feedback');
-    if(nightFlow.pass!=='feedback'||nightFlow.step!==steps.length-1||
-        !steps.slice(0,-1).every(s=>nightFlow.resultCompleted.includes(s.id))){
-      alert('행동 입력과 비공개 결과 전달의 모든 참가자 차례를 마쳐주세요.');return;
+    const steps=S.nightSteps(game);
+    if(nightFlow.step!==steps.length-1||!steps.slice(0,-1).every(x=>nightFlow.actionCompleted.includes(x.id))||
+      !nightFlow.deferredActorIds.every(id=>nightFlow.deliveredIds.includes(id))){
+      alert('아직 완료되지 않은 순서나 비공개 결과 전달이 있습니다.');return;
     }
-    if(!confirm('밤 행동을 확정하고 공개 발표문으로 넘어갈까요? 밤 확정은 진행 취소로 복구할 수 있습니다.'))return;
-    try{commit(E.resolveNight(game,nightFlow.draft));}
-    catch(err){alert(err.message);}
+    if(!confirm('밤을 확정하고 아침 결과를 발표할까요? 진행 취소로 되돌릴 수 있습니다.'))return;
+    try{commit(E.resolveNight(game,nightFlow.draft));}catch(err){alert(err.message);}
   }
   function drawDay(){
     const sel=$('candidate');sel.replaceChildren();sel.add(new Option('처형 후보 없음',''));
@@ -343,64 +372,47 @@
     const field=$('scriptList');field.replaceChildren();
     const isNight=game.phase==='night';
     if(isNight)ensureNightFlow();
-    const items=isNight?S.nightSteps(game,nightFlow.pass):game.phase==='day'?S.DAY:S.ENDED;
+    const items=isNight?S.nightSteps(game):game.phase==='day'?S.DAY:S.ENDED;
     if(!isNight){
-      const stepKey=`${game.phase}:${game.round}`;
-      if(stepKey!==scriptStepKey){scriptStep=0;scriptStepKey=stepKey;}
+      const key=`${game.phase}:${game.round}`;
+      if(key!==scriptStepKey){scriptStep=0;scriptStepKey=key;}
       scriptStep=Math.max(0,Math.min(scriptStep,items.length-1));
     }
-    const idx=isNight?nightFlow.step:scriptStep;
-    const step=items[idx];
-    const prefix=isNight?(nightFlow.pass==='choices'?'1차 선택':'2차 결과'):'진행 대본';
-    $('scriptProgress').textContent=`${prefix} · ${idx+1}/${items.length}`;
-    $('scriptPrev').disabled=(!isNight&&idx===0)||(isNight&&idx===0&&nightFlow.pass==='choices');
-    $('scriptNext').disabled=idx===items.length-1&&(!isNight||nightFlow.pass==='feedback');
-    $('scriptNext').textContent=isNight&&idx===items.length-1&&nightFlow.pass==='choices'?'결과 전달 시작 →':isNight?'이 차례 완료 · 다음 →':'다음 →';
+    const idx=isNight?nightFlow.step:scriptStep,step=items[idx];
+    $('scriptProgress').textContent=`${isNight?'1회 순회':'진행 대본'} · ${idx+1}/${items.length}`;
+    $('scriptPrev').disabled=idx===0;
+    $('scriptNext').disabled=idx===items.length-1;
+    $('scriptNext').textContent=isNight?'이 차례 완료 · 다음 →':'다음 →';
     $('scriptPrivacyHint').hidden=!isNight;
-    const wrap=document.createElement('div');wrap.className='script-item script-active';
-    const head=document.createElement('div');head.className='script-head';
-    head.textContent=`${idx+1}/${items.length} · ${step.label}`;
-    const tip=document.createElement('p');tip.className='hint-tip';tip.textContent=step.privateNote||'아래 문구를 필요에 따라 읽으세요.';
-    const cap=document.createElement('div');cap.className='muted micro';cap.textContent='사회자 대본 · 한국어 / 日本語 (ふりがな)';
+    const box=document.createElement('div');box.className='script-item script-active';
+    const head=document.createElement('div');head.className='script-head';head.textContent=`${idx+1}/${items.length} · ${step.label}`;
+    const tip=document.createElement('p');tip.className='hint-tip';tip.textContent=step.privateNote||'필요한 안내를 읽어 주세요.';
+    const cap=document.createElement('div');cap.className='muted micro';cap.textContent='한국어 / 日本語 (ふりがな)';
     const ko=document.createElement('div');ko.className='script-ko';ko.textContent=step.ko;
     const ja=document.createElement('div');ja.className='script-ja';ja.lang='ja';ja.innerHTML=step.ja;
-    wrap.append(head,tip,cap,ko,ja);field.append(wrap);
+    box.append(head,tip,cap,ko,ja);field.append(box);
     if(isNight){
       const tally=document.createElement('div');tally.className='flow-count';
-      const completed=nightFlow.pass==='choices'?nightFlow.actionCompleted:nightFlow.resultCompleted;
-      tally.textContent=`완료 ${completed.length}/${items.length-1}단계 · 진행 중 ${step.label}`;
-      field.append(tally);
-      const note=document.createElement('p');note.className='muted micro';
-      note.textContent='※ 위 단계 이름과 직업은 사회자만 확인합니다. 참가자에게는 직업·이름·번호를 큰 소리로 부르지 마세요.';
-      field.append(note);
+      tally.textContent=`완료 ${nightFlow.actionCompleted.length}/${items.length-1}단계 · 진행 중 ${step.label}`;field.append(tally);
     }
   }
   function advanceScript(delta){
     if(!game)return;
     if(game.phase!=='night'){
       const total=(game.phase==='day'?S.DAY:S.ENDED).length;
-      scriptStep=Math.max(0,Math.min(total-1,scriptStep+delta));
-      renderScript();return;
+      scriptStep=Math.max(0,Math.min(total-1,scriptStep+delta));renderScript();return;
     }
     ensureNightFlow();
-    const steps=S.nightSteps(game,nightFlow.pass);
-    if(delta<0){
-      if(nightFlow.step>0)nightFlow.step-=1;
-      else if(nightFlow.pass==='feedback'){
-        nightFlow.pass='choices';nightFlow.step=S.nightSteps(game,'choices').length-1;
-        nightFlow.resultCompleted=[];
+    const steps=S.nightSteps(game),step=steps[nightFlow.step];
+    if(delta<0)nightFlow.step=Math.max(0,nightFlow.step-1);
+    else if(delta>0&&nightFlow.step<steps.length-1){
+      if(!nightFlow.actionCompleted.includes(step.id))nightFlow.actionCompleted.push(step.id);
+      if(step.kind==='person'){
+        const actor=E.byId(game,step.playerId),f=feedbackState(actor);
+        if(f.deferred&&!nightFlow.deferredActorIds.includes(actor.id))nightFlow.deferredActorIds.push(actor.id);
+        if(!f.deferred)nightFlow.deferredActorIds=nightFlow.deferredActorIds.filter(id=>id!==actor.id);
       }
-    }else if(delta>0){
-      if(nightFlow.step<steps.length-1){
-        const key=steps[nightFlow.step].id;
-        const arr=nightFlow.pass==='choices'?nightFlow.actionCompleted:nightFlow.resultCompleted;
-        if(!arr.includes(key))arr.push(key);
-        nightFlow.step+=1;
-      }else if(nightFlow.pass==='choices'){
-        const missing=steps.slice(0,-1).filter(s=>!nightFlow.actionCompleted.includes(s.id));
-        if(missing.length)return alert('아직 확인하지 않은 차례가 있습니다. 이전 버튼으로 돌아가 확인해 주세요.');
-        nightFlow.pass='feedback';nightFlow.step=0;nightFlow.resultCompleted=[];
-      }
+      nightFlow.step++;
     }
     saveLocal();renderScript();showNight();
   }
@@ -441,7 +453,7 @@
     if(!game){$('restoreBtn').hidden=!previousGame;return;}
     $('phaseBadge').textContent=game.phase==='ended'? '게임 종료' : `${game.round}일 차 · ${phaseName(game.phase)} ${game.phase==='night'?'🌙':'☀️'}`;
     $('statusText').textContent=game.phase==='night'?'밤의 각 직업 행동을 확인해 입력하세요.':'낮에 토론과 투표를 진행하세요.';
-    if(game.phase==='night')$('statusText').textContent='마피아 공동 지목 → 생존자 전원 선택 → 생존자 전원 비공개 결과 전달 → 아침 발표';
+    if(game.phase==='night')$('statusText').textContent='마피아 공동 지목 → 전원 1회 선택·즉시 결과 → 필요한 사람만 보충 확인 → 아침 발표';
     if(game.phase==='ended')$('statusText').textContent='승리 조건이 충족되어 게임이 종료되었습니다.';
     const living=E.living(game),mafia=living.filter(p=>E.team(p.role)==='mafia').length;
     $('aliveSummary').textContent=`생존 ${living.length}/${game.players.length}명 · 마피아 팀 ${mafia}명 · 시민 팀 ${living.length-mafia}명`;
