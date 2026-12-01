@@ -1,21 +1,12 @@
-/* MAFIA HOST v4 — editable deployment configuration
-   To enable REAL host login: fill in the Supabase Project URL and PUBLISHABLE / anon key.
-   Never put a service_role / secret key in a public GitHub repository.
-*/
-const AUTH_CONFIG = {
-  url: 'https://fwghbqjxjebtrquerjml.supabase.co', // example: 'https://your-project.supabase.co'
-  publishableKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZ3Z2hicWp4amVidHJxdWVyam1sIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ2NDI2NDAsImV4cCI6MjExMDIxODY0MH0.8KQLq1gdr4m7TYV8gfHGTdFLWl-8rP1IH4qcZzEqgCQ', // Supabase publishable key (or legacy anon key), NOT service_role!
-  allowSignup: false // Only enable during initial account creation, then disable at Supabase too
-};
-
+/* MAFIA HOST v4.1 — no login. All game data stays in this browser. */
 (() => {
   'use strict';
   const E = window.MafiaEngine;
   const $ = id => document.getElementById(id);
   const KEY = 'mafia-host-v4-state';
-  let storageKey = KEY + '-demo'; // Authenticated accounts are stored separately on each device.
+  const storageKey = KEY + '-local'; // No login; persistent state on this device.
   const MAX_UNDO = 40;
-  let client=null, loggedIn=false, demoMode=false, selectedCount=8;
+  let selectedCount=8;
   let game=null, history=[], previousGame=null, timer={duration:300,remaining:300,until:null};
   let rolesVisible=false;
   let scriptStep=0,scriptStepKey='';
@@ -41,10 +32,18 @@ const AUTH_CONFIG = {
     game=null;history=[];previousGame=null;nightFlow=null;rolesVisible=false;resetTimerTo(5);
     try {
       let raw=localStorage.getItem(storageKey);
-      if(!raw){
-        for(const oldKey of ['mafia-host-v3-state','mafia-host-v2-state']) {
-          raw=localStorage.getItem(storageKey.replace(KEY,oldKey));
-          if(raw)break;
+      if(!raw) {
+        // Migrate a single existing account's saved game without requiring login.
+        // Keep the old keys untouched in case the host wants to recover them.
+        for (const prefix of [KEY, 'mafia-host-v3-state', 'mafia-host-v2-state']) {
+          const accountKeys=[];
+          for (let i=0;i<localStorage.length;i++) {
+            const key=localStorage.key(i);
+            if(key && key.startsWith(prefix+'-user-')) accountKeys.push(key);
+          }
+          if(accountKeys.length===1) raw=localStorage.getItem(accountKeys[0]);
+          if(!raw) raw=localStorage.getItem(prefix+'-demo') || localStorage.getItem(prefix);
+          if(raw) break;
         }
       }
       const data=JSON.parse(raw||'null');
@@ -432,7 +431,6 @@ const AUTH_CONFIG = {
     }).join('\n\n');
   }
   function render(){
-    if(!loggedIn){$('workspace').hidden=true;return;}
     $('workspace').hidden=false;
     $('setupView').hidden=!!game; $('gameView').hidden=!game;
     if(!game){$('restoreBtn').hidden=!previousGame;return;}
@@ -495,72 +493,12 @@ const AUTH_CONFIG = {
     $('scriptNext').onclick=()=>advanceScript(1);
     $('timerToggle').onclick=toggleTimer;$('timerReset').onclick=resetDiscussion;
     $('discussionMinutes').onchange=()=>{if(!timer.until)resetDiscussion();};
-    $('demoBtn').onclick=()=>{if(!isLocalDemoAllowed())return;demoMode=true;loggedIn=true;showAuthenticated('로컬 테스트 · 인증 없음');};
-    $('loginBtn').onclick=()=>handleAuth(false);
-    $('signupBtn').onclick=()=>handleAuth(true);
-    $('signOutBtn').onclick=async()=>{
-      if(client){const {error}=await client.auth.signOut();if(error){alert(`로그아웃 실패: ${error.message}`);return;} loggedIn=false;showLoggedOut('로그아웃되었습니다.');}
-      else {loggedIn=false;demoMode=false;showLoggedOut('로컬 테스트 모드를 종료했습니다.');}
-    };
+
   }
-  function showAuthenticated(label,userId=null){
-    const nextKey = userId ? `${KEY}-user-${userId}` : `${KEY}-demo`;
-    if (storageKey !== nextKey || !game) { storageKey=nextKey; readLocal(); }
-    $('loginView').hidden=true;$('workspace').hidden=false;
-    $('authBadge').textContent=label;
-    $('signOutBtn').hidden=false;render();
-  }
-  function isLocalDemoAllowed(){return location.protocol==='file:'||['localhost','127.0.0.1','[::1]'].includes(location.hostname);}
-  function showLoggedOut(msg='이메일과 비밀번호를 입력하세요.'){
-    $('loginView').hidden=false;$('workspace').hidden=true;
-    $('authForm').hidden=!client;$('demoForm').hidden=!!client||!isLocalDemoAllowed();
-    $('signupBtn').hidden=!AUTH_CONFIG.allowSignup;
-    $('authInfo').textContent=msg;
-    $('signOutBtn').hidden=true;$('authBadge').textContent=client?'로그인 필요':'로컬 테스트';
-  }
-  async function handleAuth(signup){
-    if(!client)return;
-    const email=$('authEmail').value.trim(),password=$('authPassword').value;
-    $('authError').textContent='';
-    if(!email || password.length<6){$('authError').textContent='이메일과 6자리 이상 비밀번호를 입력하세요.';return;}
-    $('loginBtn').disabled=$('signupBtn').disabled=true;
-    try{
-      const {data,error}=signup
-        ? await client.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}})
-        : await client.auth.signInWithPassword({email,password});
-      if(error)throw error;
-      if(data?.session){loggedIn=true;showAuthenticated(email,data.user?.id);}
-      else $('authError').textContent=signup?'회원가입 요청이 접수되었습니다. 이메일 인증이 필요하다면 메일을 확인한 후 로그인하세요.':'세션을 확인하지 못했습니다.';
-    }catch(err){$('authError').textContent=`인증 오류: ${err.message}`;}
-    finally{$('loginBtn').disabled=$('signupBtn').disabled=false;}
-  }
-  function loadSupabase(){return new Promise((resolve,reject)=>{
-    const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
-    s.onload=resolve;s.onerror=()=>reject(new Error('Supabase 인증 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.'));
-    document.head.appendChild(s);
-  });}
-  async function initAuth(){
-    const partiallyConfigured=!!AUTH_CONFIG.url !== !!AUTH_CONFIG.publishableKey;
-    if(partiallyConfigured){ $('authBadge').textContent='인증 설정 오류'; $('authInfo').textContent='Supabase URL과 publishableKey를 둘 다 입력해 주세요.'; return; }
-    const configured=AUTH_CONFIG.url && AUTH_CONFIG.publishableKey;
-    if(!configured){
-      showLoggedOut(isLocalDemoAllowed()?'로컬 개발 중에는 테스트 모드를 사용할 수 있습니다.':'배포 환경에서 사회자 로그인을 사용하려면 Supabase URL과 공개 키를 설정해야 합니다. 설정 전에는 앱에 입장할 수 없습니다.');return;
-    }
-    try{
-      await loadSupabase();
-      client=window.supabase.createClient(AUTH_CONFIG.url,AUTH_CONFIG.publishableKey);
-      const {data,error}=await client.auth.getUser();
-      if(error||!data?.user)showLoggedOut('인증된 사회자 계정으로 로그인하세요.');
-      else{loggedIn=true;showAuthenticated(data.user.email||'로그인됨',data.user.id);}
-      client.auth.onAuthStateChange((event,session)=>{
-        if(event==='SIGNED_OUT'){loggedIn=false;showLoggedOut('로그아웃되었습니다.');}
-        if(event==='SIGNED_IN'&&session?.user){loggedIn=true;showAuthenticated(session.user.email||'로그인됨',session.user.id);}
-      });
-    }catch(err){
-      $('loginView').hidden=false;$('authForm').hidden=true;$('demoForm').hidden=true;
-      $('authInfo').textContent=`로그인 시스템에 연결할 수 없습니다: ${err.message}`;
-      $('authBadge').textContent='인증 연결 오류';
-    }
-  }
-  wire();setCount(8);initAuth();setInterval(tickTimer,300);
+  // Enter the host workspace immediately, without Supabase or authentication.
+  wire();
+  setCount(8);
+  readLocal();
+  render();
+  setInterval(tickTimer,300);
 })();
