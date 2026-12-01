@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#11152b">
   <meta name="description" content="오프라인 마피아 게임을 위한 사회자 전용 보조 웹앱">
-  <title>마피아 사회자 도우미 v4.1.1</title>
-  <link rel="stylesheet" href="style.css?v=4.1.1">
+  <title>마피아 사회자 도우미 v4.1.2</title>
+  <link rel="stylesheet" href="style.css?v=4.1.2">
+  <style>#workspace[hidden]{display:block!important} #bootStatus{padding:14px 18px;margin:0 0 14px;border-radius:12px;background:#31273f;color:#f8e3fd;font-weight:700}</style>
 </head>
 <body>
 <main>
@@ -15,10 +16,12 @@
       <div class="eyebrow">MAFIA HOST · OFFLINE GAME COMPANION</div>
       <h1>🎭 마피아 사회자 도우미</h1>
       <p class="muted">실제 오프라인 마피아 게임 · 마피아 공동 지목 / 전원 어깨 터치 / 2회 확인</p>
+      <span class="badge">v4.1.2 · 로그인 없음</span>
     </div>
 
   </header>
 
+  <div id="bootStatus" role="status">앱 화면을 준비하고 있습니다. 이 안내가 계속 표시되면 Ctrl+Shift+R로 다시 불러와 주세요.</div>
   <div id="workspace">
     <div class="notice">👁 로그인 없이 바로 이용하는 사회자 화면입니다. 링크를 아는 누구나 앱을 열 수 있으니, 참가자에게 화면을 보여주지 마세요. 게임 기록은 <b>이 브라우저 기기 안</b>에만 저장됩니다.</div>
     <section id="setupView" class="card">
@@ -98,10 +101,16 @@
   <div id="privacyCover" class="privacy-cover" hidden role="dialog" aria-modal="true" aria-label="화면 가리기">
     <div><div class="cover-icon">🔒</div><h2>사회자 화면 가림</h2><p>직업과 지목 정보가 보이지 않습니다.</p><button class="btn" id="screenRevealBtn">화면 다시 보기</button></div>
   </div>
-  <footer>v4.1.1 · 로그인 없이 바로 시작할 수 있습니다. 게임 진행 정보는 현재 브라우저에만 저장됩니다.</footer>
+  <footer>v4.1.2 · 로그인 없이 바로 시작할 수 있습니다. 게임 진행 정보는 현재 브라우저에만 저장됩니다.</footer>
 </main>
-<script src="engine.js?v=4.1.1"></script>
-<script src="scripts.js?v=4.1.1"></script>
-<script src="app.js?v=4.1.1"></script>
+<script>
+window.addEventListener('error', function(event){
+  const boot=document.getElementById('bootStatus');
+  if(boot) { boot.hidden=false; boot.textContent='앱 실행 오류: '+(event.message||'스크립트 로드 실패'); }
+});
+</script>
+<script src="engine.js?v=4.1.2"></script>
+<script src="scripts.js?v=4.1.2"></script>
+<script src="app.js?v=4.1.2"></script>
 </body>
 </html>
