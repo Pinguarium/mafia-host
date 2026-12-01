@@ -1,4 +1,4 @@
-/* MAFIA HOST v4.1.1 — no login, cache refresh, startup diagnostics. */
+/* MAFIA HOST v4.1.2 — no login, visible boot diagnosis, stale-cache protection. */
 (() => {
   'use strict';
   const E = window.MafiaEngine;
@@ -506,9 +506,16 @@
     setCount(8);
     readLocal();
     render();
+    const bootStatus=document.getElementById('bootStatus');
+    if(bootStatus) bootStatus.hidden=true;
     setInterval(tickTimer,300);
   } catch(err) {
     console.error('마피아 앱 초기화 오류',err);
+    const bootStatus=document.getElementById('bootStatus');
+    if(bootStatus){
+      bootStatus.hidden=false;
+      bootStatus.textContent='앱 시작 오류: '+(err?.message||String(err));
+    }
     const warning=document.createElement('p');
     warning.className='warning';
     warning.textContent='앱 초기화에 실패했습니다: '+(err?.message||String(err))+' (새로고침하거나 개발자 도구 오류를 확인해 주세요)';
